@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>External Player</title>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; background: rgba(0,0,0,0); font-family: sans-serif; }
+        #player { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; }
+        #debug { 
+            position: absolute; top: 10px; left: 10px; 
+            background: rgba(0,0,0,0.8); color: white; padding: 5px; 
+            display: none; z-index: 9999; font-size: 14px;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.6.0/socket.io.min.js"></script>
+    <script src="https://www.youtube.com/iframe_api"></script>
+</head>
+<body>
+    <div id="debug"></div>
+    <div id="player"></div>
+
+    <script>
+        // === НАСТРОЙКА ПОДКЛЮЧЕНИЯ ===
+        // Стучимся на твой сервер бота
+        // secure: false, так как у бота нет SSL сертификата (он на HTTP)
+        var socket = io('http://144.31.66.230:8080', {
+            transports: ['websocket', 'polling'],
+            secure: false 
+        });
+        
+        var player;
+        var queue = [];
+
+        function log(text) {
+            var d = document.getElementById('debug');
+            d.style.display = 'block';
+            d.innerHTML = text;
+            setTimeout(function() { d.style.display = 'none'; }, 5000);
+        }
+
+        function onYouTubeIframeAPIReady() {
+            player = new YT.Player('player', {
+                height: '100%', width: '100%', videoId: '', 
+                playerVars: { 
+                    'autoplay': 1, 'controls': 0,
+                    // Магия для обхода блокировок:
+                    'origin': window.location.origin, 
+                    'host': 'https://www.youtube.com'
+                },
+                events: {
+                    'onReady': onPlayerReady,
+                    'onStateChange': onPlayerStateChange,
+                    'onError': onPlayerError
+                }
+            });
+        }
+
+        function onPlayerReady(event) { event.target.mute(); }
+        
+        function onPlayerStateChange(event) {
+            if (event.data === 1) { player.unMute(); player.setVolume(50); }
+            if (event.data === 0) playNext();
+        }
+
+        function onPlayerError(event) {
+            log("YouTube Error " + event.data + ". Пропуск...");
+            playNext();
+        }
+
+        function playNext() {
+            if (queue.length > 0) {
+                var videoId = queue.shift();
+                document.getElementById('player').style.display = 'block';
+                player.loadVideoById(videoId);
+            } else {
+                player.stopVideo();
+                document.getElementById('player').style.display = 'none';
+            }
+        }
+
+        socket.on('connect', function() {
+            log("✅ Связь с ботом установлена!");
+            console.log("Connected via " + socket.io.engine.transport.name);
+        });
+
+        socket.on('connect_error', function(err) {
+            log("❌ Ошибка связи: " + err.message);
+        });
+
+        socket.on('play_video', function(data) {
+            if (data && data.id) {
+                queue.push(data.id);
+                if (player && player.loadVideoById) playNext();
+            }
+        });
+    </script>
+</body>
+</html>
